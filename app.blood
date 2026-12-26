@@ -1,0 +1,41 @@
+namespace app
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 5 {
+        std.sys.Stdio.eprintln("usage: rettangolo-core MODE SCREEN_X SCREEN_Y SCREEN_WIDTH SCREEN_HEIGHT")
+        return 2
+    }
+    let mode = args[0]
+    let sx = std.num.parse_f64(args[1]) catch { std.Malformed { .. } => return 2 }
+    let sy = std.num.parse_f64(args[2]) catch { std.Malformed { .. } => return 2 }
+    let sw = std.num.parse_f64(args[3]) catch { std.Malformed { .. } => return 2 }
+    let sh = std.num.parse_f64(args[4]) catch { std.Malformed { .. } => return 2 }
+
+    let half_w = sw / 2.0
+    let half_h = sh / 2.0
+    let (nx, ny, nw, nh) = if mode == "left" {
+        (sx, sy, half_w, sh)
+    } else if mode == "right" {
+        (sx + half_w, sy, sw - half_w, sh)
+    } else if mode == "up" {
+        (sx, sy, sw, half_h)
+    } else if mode == "down" {
+        (sx, sy + half_h, sw, sh - half_h)
+    } else if mode == "maximize" {
+        (sx, sy, sw, sh)
+    } else {
+        return 2
+    }
+
+    let out = std.text.show(nx)
+    out.push(" ")
+    out.push(std.text.show(ny))
+    out.push(" ")
+    out.push(std.text.show(nw))
+    out.push(" ")
+    out.push(std.text.show(nh))
+    out.push("\n")
+    std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())?
+    0
+}
