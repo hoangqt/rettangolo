@@ -1,8 +1,6 @@
 # rettangolo
 
-rettangolo is a macOS menu bar window manager. Its window layout rules are
-implemented in Blood; a small Objective C host connects those rules to
-AppKit, Carbon global hotkeys, and the macOS Accessibility API.
+rettangolo is a small app to move and resize windows in macOS using keyboard shortcuts.
 
 ## Build
 
