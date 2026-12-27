@@ -101,14 +101,30 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         menu.addItem(NSMenuItem(title: shortcutStatus, action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
 
-        for title in [
-            "Left half   ^⌥←", "Right half   ^⌥→", "Top half   ^⌥↑",
-            "Bottom half   ^⌥↓", "Maximize   ^⌥⏎"
-        ] {
-            let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            menuItem.isEnabled = false
-            menu.addItem(menuItem)
-        }
+        let leftHalfItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        leftHalfItem.attributedTitle = halfTitle(fillsLeft: true, shortcut: "^⌥←")
+        leftHalfItem.isEnabled = false
+        menu.addItem(leftHalfItem)
+
+        let rightHalfItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        rightHalfItem.attributedTitle = halfTitle(fillsLeft: false, shortcut: "^⌥→")
+        rightHalfItem.isEnabled = false
+        menu.addItem(rightHalfItem)
+
+        let topHalfItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        topHalfItem.attributedTitle = halfTitle(fillsLeft: true, shortcut: "^⌥↑", fillsTop: true)
+        topHalfItem.isEnabled = false
+        menu.addItem(topHalfItem)
+
+        let bottomHalfItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        bottomHalfItem.attributedTitle = halfTitle(fillsLeft: true, shortcut: "^⌥↓", fillsTop: true, fillsBottom: true)
+        bottomHalfItem.isEnabled = false
+        menu.addItem(bottomHalfItem)
+
+        let maximizeItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        maximizeItem.attributedTitle = fullTitle(shortcut: "^⌥⏎")
+        maximizeItem.isEnabled = false
+        menu.addItem(maximizeItem)
 
         menu.addItem(.separator())
         let loginMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -143,6 +159,88 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         item.menu = menu
         statusItem = item
+    }
+
+    private func halfTitle(
+        fillsLeft: Bool,
+        shortcut: String,
+        fillsTop: Bool = false,
+        fillsBottom: Bool = false
+    ) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        attachment.image = halfIcon(fillsLeft: fillsLeft, fillsTop: fillsTop, fillsBottom: fillsBottom)
+        attachment.bounds = NSRect(x: 0, y: -2, width: 20, height: 14)
+        let title = NSMutableAttributedString(attachment: attachment)
+        title.append(NSAttributedString(string: "   \(shortcut)"))
+        return title
+    }
+
+    private func fullTitle(shortcut: String) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        attachment.image = fullIcon()
+        attachment.bounds = NSRect(x: 0, y: -2, width: 20, height: 14)
+        let title = NSMutableAttributedString(attachment: attachment)
+        title.append(NSAttributedString(string: "   \(shortcut)"))
+        return title
+    }
+
+    private func fullIcon() -> NSImage {
+        let size = NSSize(width: 20, height: 14)
+        let image = NSImage(size: size)
+        image.lockFocus()
+
+        let bounds = NSRect(x: 0.75, y: 0.75, width: 18.5, height: 12.5)
+        let outline = NSBezierPath(roundedRect: bounds, xRadius: 2, yRadius: 2)
+        NSColor(calibratedWhite: 0.16, alpha: 0.95).setStroke()
+        outline.lineWidth = 1.5
+        outline.stroke()
+
+        let fill = NSBezierPath(roundedRect: NSRect(x: 2, y: 2, width: 16, height: 10), xRadius: 1, yRadius: 1)
+        NSColor(calibratedWhite: 0.48, alpha: 1).setFill()
+        fill.fill()
+
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
+    }
+
+    private func halfIcon(
+        fillsLeft: Bool,
+        fillsTop: Bool = false,
+        fillsBottom: Bool = false
+    ) -> NSImage {
+        let size = NSSize(width: 20, height: 14)
+        let image = NSImage(size: size)
+        image.lockFocus()
+
+        let bounds = NSRect(x: 0.75, y: 0.75, width: 18.5, height: 12.5)
+        let outer = NSBezierPath(roundedRect: bounds, xRadius: 2, yRadius: 2)
+        NSColor(calibratedWhite: 0.16, alpha: 0.95).setStroke()
+        outer.lineWidth = 1.5
+        outer.stroke()
+
+        let fillRect = fillsTop
+            ? NSRect(x: 2, y: fillsBottom ? 2 : 7.1, width: 16, height: 4.9)
+            : NSRect(x: fillsLeft ? 2 : 10.9, y: 2, width: 7.1, height: 10)
+        let filledHalf = NSBezierPath(roundedRect: fillRect, xRadius: 1, yRadius: 1)
+        NSColor(calibratedWhite: 0.48, alpha: 1).setFill()
+        filledHalf.fill()
+
+        let divider = NSBezierPath()
+        if fillsTop {
+            divider.move(to: NSPoint(x: 1.5, y: 6.9))
+            divider.line(to: NSPoint(x: 18.5, y: 6.9))
+        } else {
+            divider.move(to: NSPoint(x: 9.9, y: 1.5))
+            divider.line(to: NSPoint(x: 9.9, y: 12.5))
+        }
+        NSColor(calibratedWhite: 0.16, alpha: 0.95).setStroke()
+        divider.lineWidth = 1.25
+        divider.stroke()
+
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
     }
 
     private func registerHotkeys() {
