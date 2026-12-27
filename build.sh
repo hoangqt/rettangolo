@@ -7,7 +7,11 @@ CONTENTS="$APP/Contents"
 
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 blood build app.main -o "$CONTENTS/Resources/rettangolo-core"
-xcrun clang -fobjc-arc -O2 "$ROOT/macos/main.m" -framework AppKit -framework ApplicationServices -framework Carbon -framework ServiceManagement -o "$CONTENTS/MacOS/rettangolo"
+MODULE_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/rettangolo-swift-module-cache.XXXXXX")
+trap 'rm -rf "$MODULE_CACHE"' EXIT
+xcrun swiftc -module-cache-path "$MODULE_CACHE" -O "$ROOT/macos/main.swift" \
+  -framework AppKit -framework ApplicationServices -framework Carbon -framework ServiceManagement \
+  -o "$CONTENTS/MacOS/rettangolo"
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
