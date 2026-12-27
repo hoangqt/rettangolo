@@ -1,12 +1,14 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#import <ServiceManagement/ServiceManagement.h>
 
-@interface RettangoloDelegate : NSObject <NSApplicationDelegate>
+@interface RettangoloDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @property(nonatomic, strong) NSStatusItem *statusItem;
 @property(nonatomic, strong) NSMutableArray *hotkeys;
 @property(nonatomic, strong) NSURL *coreURL;
 @property(nonatomic, copy) NSString *shortcutStatus;
+@property(nonatomic, strong) NSMenuItem *loginItem;
 - (void)applyMode:(UInt32)mode;
 @end
 
@@ -27,7 +29,7 @@ static OSStatus hotkeyPressed(EventHandlerCallRef next, EventRef event, void *us
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     self.hotkeys = [NSMutableArray array];
     self.coreURL = [[NSBundle mainBundle].resourceURL URLByAppendingPathComponent:@"rettangolo-core"];
-    [self installLoginAgent];
+    if (@available(macOS 13.0, *)) [self removeLegacyLoginAgent];
     [self requestAccessibilityIfNeeded];
     [self registerHotkeys];
     [self installMenuBarItem];
@@ -38,18 +40,21 @@ static OSStatus hotkeyPressed(EventHandlerCallRef next, EventRef event, void *us
     self.statusItem.button.title = @"▣";
     self.statusItem.button.toolTip = @"rettangolo window manager";
     NSMenu *menu = [[NSMenu alloc] init];
+    menu.delegate = self;
     [menu addItem:[[NSMenuItem alloc] initWithTitle:self.shortcutStatus action:nil keyEquivalent:@""]];
     [menu addItem:[NSMenuItem separatorItem]];
-    NSArray *titles = @[@"Control + Option + ←   Left half", @"Control + Option + →   Right half", @"Control + Option + ↑   Top half", @"Control + Option + ↓   Bottom half", @"Control + Option + Return   Maximize"];
+    NSArray *titles = @[@"Left half   ^⌥←", @"Right half   ^⌥→", @"Top half   ^⌥↑", @"Bottom half   ^⌥↓", @"Maximize   ^⌥⏎"];
     for (NSString *title in titles) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
         item.enabled = NO;
         [menu addItem:item];
     }
     [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *settings = [[NSMenuItem alloc] initWithTitle:@"Open Control Permissions…" action:@selector(openAccessibilitySettings) keyEquivalent:@""];
-    settings.target = self;
-    [menu addItem:settings];
+    self.loginItem = [[NSMenuItem alloc] initWithTitle:@"Open rettangolo at login" action:@selector(toggleLoginItem:) keyEquivalent:@""];
+    self.loginItem.target = self;
+    [menu addItem:self.loginItem];
+    [self updateLoginItem];
+    [menu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Quit rettangolo" action:@selector(quit) keyEquivalent:@"q"];
     quit.target = self;
     [menu addItem:quit];
@@ -74,7 +79,7 @@ static OSStatus hotkeyPressed(EventHandlerCallRef next, EventRef event, void *us
         }
     }
     self.shortcutStatus = failures.count == 0
-        ? @"rettangolo is running · 5 shortcuts active"
+        ? @"Keyboard shortcuts"
         : [NSString stringWithFormat:@"Hotkey registration failed: %@", [failures componentsJoinedByString:@", "]];
     NSLog(@"%@", self.shortcutStatus);
 }
@@ -167,18 +172,58 @@ static OSStatus hotkeyPressed(EventHandlerCallRef next, EventRef event, void *us
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
 }
 
-- (void)installLoginAgent {
-    NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/LaunchAgents"];
-    NSString *path = [directory stringByAppendingPathComponent:@"dev.rettangolo.app.plist"];
-    NSDictionary *agent = @{ @"Label": @"dev.rettangolo.app", @"ProgramArguments": @[[NSBundle.mainBundle.executableURL path]], @"RunAtLoad": @YES, @"KeepAlive": @NO };
-    NSError *error = nil;
-    [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error];
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:agent format:NSPropertyListXMLFormat_v1_0 options:0 error:&error];
-    if (!data) {
-        NSLog(@"rettangolo could not create login item settings: %@", error);
+- (void)updateLoginItem {
+    if (@available(macOS 13.0, *)) {
+        SMAppServiceStatus status = SMAppService.mainAppService.status;
+        self.loginItem.state = (status == SMAppServiceStatusEnabled || status == SMAppServiceStatusRequiresApproval)
+            ? NSControlStateValueOn : NSControlStateValueOff;
         return;
     }
-    if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) NSLog(@"rettangolo could not set up launch at login: %@", error);
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/LaunchAgents/dev.rettangolo.app.plist"];
+    self.loginItem.state = [[NSFileManager defaultManager] fileExistsAtPath:path] ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    [self updateLoginItem];
+}
+
+- (void)toggleLoginItem:(NSMenuItem *)sender {
+    if (@available(macOS 13.0, *)) {
+        SMAppService *service = SMAppService.mainAppService;
+        NSError *error = nil;
+        BOOL success = sender.state == NSControlStateValueOff
+            ? [service registerAndReturnError:&error]
+            : [service unregisterAndReturnError:&error];
+        if (!success) {
+            NSLog(@"rettangolo could not update Open at Login: %@", error);
+            if (error) [[NSAlert alertWithError:error] runModal];
+        }
+        [self updateLoginItem];
+        if (service.status == SMAppServiceStatusRequiresApproval) {
+            [SMAppService openSystemSettingsLoginItems];
+        }
+        return;
+    }
+    NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/LaunchAgents"];
+    NSString *path = [directory stringByAppendingPathComponent:@"dev.rettangolo.app.plist"];
+    NSError *error = nil;
+    if (sender.state == NSControlStateValueOff) {
+        NSDictionary *agent = @{ @"Label": @"dev.rettangolo.app", @"ProgramArguments": @[[NSBundle.mainBundle.executableURL path]], @"RunAtLoad": @YES, @"KeepAlive": @NO };
+        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error];
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:agent format:NSPropertyListXMLFormat_v1_0 options:0 error:&error];
+        if (data && ![data writeToFile:path options:NSDataWritingAtomic error:&error]) data = nil;
+        if (!data) NSLog(@"rettangolo could not enable Open at Login: %@", error);
+    } else if (![[NSFileManager defaultManager] removeItemAtPath:path error:&error]) {
+        NSLog(@"rettangolo could not disable Open at Login: %@", error);
+    }
+    [self updateLoginItem];
+}
+
+- (void)removeLegacyLoginAgent {
+    NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/LaunchAgents"];
+    NSString *path = [directory stringByAppendingPathComponent:@"dev.rettangolo.app.plist"];
+    NSError *error = nil;
+    if ([[NSFileManager defaultManager] fileExistsAtPath:path] && ![[NSFileManager defaultManager] removeItemAtPath:path error:&error]) NSLog(@"rettangolo could not remove its legacy login agent: %@", error);
 }
 
 - (void)openAccessibilitySettings {
