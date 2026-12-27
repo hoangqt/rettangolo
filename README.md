@@ -4,9 +4,13 @@ rettangolo is a small app to move and resize windows in macOS using keyboard sho
 
 ## Build
 
+Running the build script with no arguments builds both macOS architectures:
+
 ```sh
 ./build.sh
 ```
+
+It writes the Apple Silicon build to `dist/rettangolo-silicon.app` and the Intel (x86_64) build to `dist/rettangolo-intel.app`. To build only one architecture, use `./build.sh silicon` or `./build.sh intel`.
 
 ## Shortcuts
 
