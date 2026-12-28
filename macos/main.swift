@@ -74,19 +74,19 @@ private func hotkeyPressed(
 final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var hotkeys: [EventHotKeyRef] = []
-    private var coreURL: URL?
     private var shortcutStatus = "Keyboard shortcuts"
     private var loginSwitch: ColoredLoginSwitch?
+    private var menuBuilt = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        coreURL = Bundle.main.resourceURL?.appendingPathComponent("rettangolo-core")
 
         if #available(macOS 13.0, *) {
-            removeLegacyLoginAgent()
+            DispatchQueue.global(qos: .utility).async {
+                Self.removeLegacyLoginAgent()
+            }
         }
 
-        requestAccessibilityIfNeeded()
         registerHotkeys()
         installMenuBarItem()
     }
@@ -98,6 +98,11 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         let menu = NSMenu()
         menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    private func buildMenu(_ menu: NSMenu) {
         menu.addItem(NSMenuItem(title: shortcutStatus, action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
 
@@ -157,8 +162,7 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         quitItem.target = self
         menu.addItem(quitItem)
 
-        item.menu = menu
-        statusItem = item
+        menuBuilt = true
     }
 
     private func halfTitle(
@@ -378,40 +382,28 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         let visible = screen.visibleFrame
         let screenY = mainTop - visible.maxY
-        let arguments = [
-            modeName(mode),
-            String(format: "%.4f", visible.origin.x),
-            String(format: "%.4f", screenY),
-            String(format: "%.4f", visible.size.width),
-            String(format: "%.4f", visible.size.height)
-        ]
-
-        guard let coreURL else { return }
-        let process = Process()
-        process.executableURL = coreURL
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-
-        do {
-            try process.run()
-        } catch {
-            NSLog("rettangolo could not run its Blood layout core: %@", error.localizedDescription)
-            return
+        let halfWidth = visible.size.width / 2
+        let halfHeight = visible.size.height / 2
+        let targetOrigin: CGPoint
+        let targetSize: CGSize
+        switch mode {
+        case 1:
+            targetOrigin = CGPoint(x: visible.origin.x, y: screenY)
+            targetSize = CGSize(width: halfWidth, height: visible.size.height)
+        case 2:
+            targetOrigin = CGPoint(x: visible.origin.x + halfWidth, y: screenY)
+            targetSize = CGSize(width: visible.size.width - halfWidth, height: visible.size.height)
+        case 3:
+            targetOrigin = CGPoint(x: visible.origin.x, y: screenY)
+            targetSize = CGSize(width: visible.size.width, height: halfHeight)
+        case 4:
+            targetOrigin = CGPoint(x: visible.origin.x, y: screenY + halfHeight)
+            targetSize = CGSize(width: visible.size.width, height: visible.size.height - halfHeight)
+        default:
+            targetOrigin = CGPoint(x: visible.origin.x, y: screenY)
+            targetSize = visible.size
         }
 
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let outputText = String(data: data, encoding: .utf8) ?? "<no output>"
-        let values = outputText.split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
-
-        guard process.terminationStatus == 0, values.count == 4 else {
-            NSLog("hotkey %u: Blood layout failed (exit %d, output %@)", mode, process.terminationStatus, outputText)
-            return
-        }
-
-        let targetOrigin = CGPoint(x: values[0], y: values[1])
-        let targetSize = CGSize(width: values[2], height: values[3])
         var mutableTargetOrigin = targetOrigin
         var mutableTargetSize = targetSize
         guard let targetPosition = AXValueCreate(.cgPoint, &mutableTargetOrigin),
@@ -430,16 +422,6 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             moveError.rawValue,
             resizeError.rawValue
         )
-    }
-
-    private func modeName(_ mode: UInt32) -> String {
-        switch mode {
-        case 1: return "left"
-        case 2: return "right"
-        case 3: return "up"
-        case 4: return "down"
-        default: return "maximize"
-        }
     }
 
     private func requestAccessibilityIfNeeded() {
@@ -461,6 +443,9 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if !menuBuilt {
+            buildMenu(menu)
+        }
         updateLoginItem()
     }
 
@@ -515,7 +500,7 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         updateLoginItem()
     }
 
-    private func removeLegacyLoginAgent() {
+    private static func removeLegacyLoginAgent() {
         let path = (NSHomeDirectory() as NSString)
             .appendingPathComponent("Library/LaunchAgents/dev.rettangolo.app.plist")
         do {
