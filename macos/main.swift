@@ -261,13 +261,15 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             nil
         )
 
+        guard handlerStatus == noErr else {
+            shortcutStatus = "Hotkey registration failed: event handler (\(handlerStatus))"
+            NSLog("%@", shortcutStatus)
+            return
+        }
+
         let keyCodes: [UInt32] = [123, 124, 126, 125, 36]
         let names = ["Left", "Right", "Up", "Down", "Return"]
         var failures: [String] = []
-        if handlerStatus != noErr {
-            failures.append("event handler (\(handlerStatus))")
-        }
-
         for (index, keyCode) in keyCodes.enumerated() {
             let identifier = EventHotKeyID(signature: hotkeySignature, id: UInt32(index + 1))
             var reference: EventHotKeyRef?
@@ -412,6 +414,36 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             return
         }
 
+        // Avoid overwriting a frame or focus change that happened while the target was calculated.
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmost.processIdentifier else {
+            NSLog("hotkey %u: frontmost app changed before the window frame could be applied", mode)
+            return
+        }
+        var currentFocusedValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &currentFocusedValue) == .success,
+              let currentFocusedValue,
+              CFEqual(currentFocusedValue, focusedValue) else {
+            NSLog("hotkey %u: focused window changed before the window frame could be applied", mode)
+            return
+        }
+        var currentPositionValue: CFTypeRef?
+        var currentSizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &currentPositionValue) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &currentSizeValue) == .success,
+              let currentPositionValue, let currentSizeValue else {
+            NSLog("hotkey %u: could not recheck the focused window frame before applying it", mode)
+            return
+        }
+        var currentOrigin = CGPoint.zero
+        var currentDimensions = CGSize.zero
+        guard AXValueGetValue(currentPositionValue as! AXValue, .cgPoint, &currentOrigin),
+              AXValueGetValue(currentSizeValue as! AXValue, .cgSize, &currentDimensions),
+              currentOrigin == origin, currentDimensions == dimensions else {
+            NSLog("hotkey %u: window frame changed before the target frame could be applied", mode)
+            return
+        }
+
+        // Accessibility exposes position and size as separate writes; report either partial failure.
         let moveError = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, targetPosition)
         let resizeError = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, targetDimensions)
         NSLog(
@@ -434,12 +466,21 @@ final class RettangoloDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         if #available(macOS 13.0, *) {
             let status = SMAppService.mainApp.status
             loginSwitch?.state = (status == .enabled || status == .requiresApproval) ? .on : .off
+            if status == .requiresApproval {
+                loginSwitch?.toolTip = "Open at Login is waiting for approval in System Settings"
+                loginSwitch?.setAccessibilityLabel("Open rettangolo at login, approval required")
+            } else {
+                loginSwitch?.toolTip = nil
+                loginSwitch?.setAccessibilityLabel("Open rettangolo at login")
+            }
             return
         }
 
         let path = (NSHomeDirectory() as NSString)
             .appendingPathComponent("Library/LaunchAgents/dev.rettangolo.app.plist")
         loginSwitch?.state = FileManager.default.fileExists(atPath: path) ? .on : .off
+        loginSwitch?.toolTip = nil
+        loginSwitch?.setAccessibilityLabel("Open rettangolo at login")
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
