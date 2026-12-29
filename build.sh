@@ -21,13 +21,30 @@ case "${1:-all}" in
     ;;
 esac
 
+mkdir -p "$ROOT/dist"
 MODULE_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/rettangolo-swift-module-cache.XXXXXX")
-trap 'rm -rf "$MODULE_CACHE"' EXIT
+STAGE=$(mktemp -d "$ROOT/dist/.rettangolo-build.XXXXXX")
+COMMITTING=0
+SILICON_BACKED=0
+SILICON_PUBLISHED=0
+INTEL_BACKED=0
+INTEL_PUBLISHED=0
+
+cleanup() {
+  if [ "$COMMITTING" = 1 ]; then
+    if [ "$SILICON_PUBLISHED" = 1 ]; then rm -rf "$ROOT/dist/rettangolo-silicon.app"; fi
+    if [ "$INTEL_PUBLISHED" = 1 ]; then rm -rf "$ROOT/dist/rettangolo-intel.app"; fi
+    if [ "$SILICON_BACKED" = 1 ]; then mv "$STAGE/backup-silicon.app" "$ROOT/dist/rettangolo-silicon.app"; fi
+    if [ "$INTEL_BACKED" = 1 ]; then mv "$STAGE/backup-intel.app" "$ROOT/dist/rettangolo-intel.app"; fi
+  fi
+  rm -rf "$MODULE_CACHE" "$STAGE"
+}
+trap cleanup EXIT
 
 build_app() {
   APP_NAME=$1
   ARCH=$2
-  APP="$ROOT/dist/$APP_NAME.app"
+  APP="$STAGE/$APP_NAME.app"
   CONTENTS="$APP/Contents"
 
   mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
@@ -66,3 +83,23 @@ fi
 if [ "$BUILD_INTEL" = 1 ]; then
   build_app rettangolo-intel x86_64
 fi
+
+# Only replace installed bundles after every requested architecture built successfully.
+COMMITTING=1
+if [ "$BUILD_SILICON" = 1 ]; then
+  if [ -e "$ROOT/dist/rettangolo-silicon.app" ]; then
+    mv "$ROOT/dist/rettangolo-silicon.app" "$STAGE/backup-silicon.app"
+    SILICON_BACKED=1
+  fi
+  mv "$STAGE/rettangolo-silicon.app" "$ROOT/dist/rettangolo-silicon.app"
+  SILICON_PUBLISHED=1
+fi
+if [ "$BUILD_INTEL" = 1 ]; then
+  if [ -e "$ROOT/dist/rettangolo-intel.app" ]; then
+    mv "$ROOT/dist/rettangolo-intel.app" "$STAGE/backup-intel.app"
+    INTEL_BACKED=1
+  fi
+  mv "$STAGE/rettangolo-intel.app" "$ROOT/dist/rettangolo-intel.app"
+  INTEL_PUBLISHED=1
+fi
+COMMITTING=0
